@@ -49,6 +49,15 @@ colima start --cpu 4 --memory 8 --vm-type=vz --vz-rosetta
 
 ```bash
 colima start --cpu 4 --memory 8
+
+colima start \
+--cpu 4 \
+--memory 8 \
+--dns 223.5.5.5 --dns 119.29.29.29 --dns 8.8.8.8 \
+--env HTTP_PROXY="http://host.lima.internal:7890" --env HTTPS_PROXY="http://host.lima.internal:7890" \
+--verbose --very-verbose \
+-p dev
+
 ```
 
 > 注意挂载目录说明:
@@ -274,6 +283,7 @@ Colima 的全称是 Containers in Lima(Lima 即 Linux on Mac).
 #### 1. 虚拟化底座: Lima 与 Hypervisor
 
 * Lima 的角色: Colima 自身并不直接编写虚拟化代码, 它的底层是 Lima. Lima 负责在 macOS 上自动下载、启动和管理一个精简版 Linux 虚拟机(默认基于 Alpine Linux 或 Ubuntu).
+
 * 虚拟化引擎: 在 macOS 上, Lima 默认调用 Apple 原生的 `Virtualization.framework`(即 `--vm-type=vz`)或 `QEMU`. 如果是 M 系列芯片, Apple 原生框架开销极小, 且支持通过 Rosetta 2 转译无缝运行 x86_64 架构的 Linux 镜像.
 
 #### 2. 通信机制: Unix Socket 代理
@@ -281,16 +291,21 @@ Colima 的全称是 Containers in Lima(Lima 即 Linux on Mac).
 在你的 Mac 终端里, 你执行的是普通的 `docker` 命令, 它是如何"跨越"到虚拟机内部的?
 
 * 启动 Colima 时, 它会在你的宿主机创建一个 Unix Domain Socket 文件(例如 `~/.colima/default/docker.sock`).
+
 * Colima 会修改 Docker 的配置文件, 激活名为 `colima` 的 Docker Context, 把客户端默认连接目标指向这个 Socket.
+
 * Colima 后台运行一个端口/Socket 转发隧道, 把宿主机 Socket 上的所有请求, 原封不动地发给虚拟机内部正在运行的 Docker 守护进程(`dockerd`).
+
 * 因此, Docker CLI 完全不知道它是在控制一台虚拟机, 它以为是在跟本地的 Docker 引擎通信.
 
 #### 3. 目录挂载(`-v`)为什么在 macOS 能直接生效?
 
 你在运行容器时指定了 `-v /Users/huzhi/work/...:/...`, 容器为什么能找到 Mac 上的文件?
+
 这里经历了两层透传:
 
 1. 第一层(Mac -> 虚拟机): Colima 启动时, 使用文件共享协议(如 VirtioFS 或 9p/sshfs), 自动把宿主机的整个 `/Users` 目录共享并挂载到虚拟机里, 且保持完全相同的路径结构(在虚拟机内部也是 `/Users/huzhi/...`).
+
 2. 第二层(虚拟机 -> 容器): 当你的 Docker 命令要求挂载 `/Users/huzhi/...` 时, 虚拟机内的 Docker Daemon 去自己的文件系统里找 `/Users/huzhi/...`, 正好能找到宿主机同步过来的文件, 再通过标准的 Linux Bind Mount 挂载进容器内部.
 
 > 这就是为什么你不需要把文件上传到虚拟机, 路径看起来跟在原生机器上完全一样.
@@ -301,7 +316,9 @@ Colima 的全称是 Containers in Lima(Lima 即 Linux on Mac).
 如果在容器里运行了 Web 服务并使用了 `-p 8080:80`:
 
 * 容器的 80 端口映射到 Linux 虚拟机的 8080 端口.
+
 * Colima / Lima 内部利用了用户态网络代理(如 `gvproxy` 或 macOS 原生 `vmnet`), 将虚拟机的端口自动绑定到宿主机 macOS 的 `localhost:8080`.
+
 * 结果是: 你直接在 Mac 浏览器输入 `http://localhost:8080` 就能访问容器内的服务.
 
 ---
@@ -352,6 +369,7 @@ limactl start --name=docker-box template://docker
 启动时终端会提示:
 
 1. `Proceed with the default configuration`(直接按默认配置启动)
+
 2. `Open an editor to review or modify the configuration`(打开编辑器微调 CPU、内存等)
 
 选择第一项即可直接拉起.
@@ -419,6 +437,7 @@ limactl shell my-ubuntu cat /etc/os-release
 ```
 
 * 使用标准 SSH 登录:
+
   Lima 会自动配置 SSH key, 你可以查看其原生 SSH 连接命令:
 
 ```bash
@@ -557,6 +576,7 @@ $
 ### 原因分析
 
 * 原生 Lima: 默认会读取并管理 `~/.lima` 目录下的虚拟机. 当你直接执行 `limactl list` 时, 它只会去检查 `~/.lima` 目录, 因此提示找不到任何实例.
+
 * Colima: 为了避免与用户自己通过 Lima 创建的虚拟机产生冲突或配置污染, Colima 在底层启动 Lima 时, 将数据目录指向了 `~/.colima/_lima`.
 
 换句话说: 虚拟机确实正在运行, 只是被 Colima "藏"在了它专属的私有目录下.
@@ -7633,6 +7653,207 @@ colima delete -p legacy-x86
    每个 Profile 的配置独立存放在 `~/.colima/<profile>/colima.yaml` 中. 如果你用 `colima template` 自定义了全局模板, 新建 Profile 时会继承模板配置, 但一旦生成后, 彼此修改不再互相同步.
 
 ----------------------------------------------------------------------------------------------------------------------
+
+Q: 假设你是一位精通 colima 和 Lima 等工具的高级开发人员, 我使用如下命令启动了一个虚拟机:
+
+```bash
+colima start \
+--cpu 4 \
+--memory 8 \
+--dns 223.5.5.5 --dns 119.29.29.29 --dns 8.8.8.8 \
+--env HTTP_PROXY="http://host.lima.internal:7890" --env HTTPS_PROXY="http://host.lima.internal:7890" \
+--verbose --very-verbose \
+-p dev
+```
+
+启动虚拟机之后, 我发现他使用的发行版是 Ubuntu 24.04.4 LTS, 但是我发现他有很多 linux 命令是没有的, 例如 make:
+
+```bash
+$ make
+bash: make: command not found
+$
+```
+
+我该如何在启动虚拟机时就加上一些自定义行为, 例如安装相关软件, 使用 template 可以吗? 我应该如何操作, 请列出详细的操作步骤
+
+完全可以, 而且非常推荐这样做.
+
+Colima 底层基于 Lima, 因此它原生透传了 Lima 的 `provision`(配置/初始化脚本) 机制. 同时, 你也可以使用 `colima template` 来定制全局默认模板.
+
+不过在动手前, 必须先厘清一个新手最容易踩的坑:
+
+* `colima template` 修改的是全局模板(`~/.colima/_templates/default.yaml`), 它只在创建全新实例(profile 配置文件尚不存在)时生效.
+
+* 你刚才已经执行过 `colima start ... -p dev`, Colima 已经为你生成了专属配置文件 `~/.colima/dev/colima.yaml`. 因此, 直接修改 `template` 不会影响已经存在的 `dev` 虚拟机.
+
+下面根据你的需求, 提供两种最常用的详细操作方案.
+
+---
+
+### 方案一: 直接定制当前的 `dev` 实例(推荐, 保留现有环境)
+
+你可以直接编辑 `dev` profile 的配置文件, 把你原来的启动参数(CPU、内存、DNS、代理)和软件安装脚本全部固化进 `colima.yaml` 中. 以后启动只需 `colima start -p dev` 即可.
+
+#### 第 1 步: 停止当前虚拟机
+
+```bash
+colima stop -p dev
+```
+
+#### 第 2 步: 打开 `dev` 的配置文件进行编辑
+
+你可以使用 Colima 自带的编辑命令(默认调用 `$EDITOR`, 也可通过 `--editor` 指定如 `vim` 或 `code`):
+
+```bash
+colima start -p dev --edit
+# 或者直接手动编辑文件:
+# vim ~/.colima/dev/colima.yaml
+```
+
+(注: 如果直接运行 `colima start -p dev --edit`, 保存退出编辑器后它会直接开始启动虚拟机.)
+
+#### 第 3 步: 修改配置, 加入环境变量、DNS 与 `provision` 脚本
+
+在打开的 YAML 文件中, 找到并修改以下字段(尤其是 `provision` 部分):
+
+```yaml
+# 固化你之前的资源与网络配置
+cpu: 4
+memory: 8
+
+network:
+  dns:
+    - 223.5.5.5
+    - 119.29.29.29
+    - 8.8.8.8
+
+# 建议同时提供大小写代理环境变量, 并排除本地回环地址
+env:
+  HTTP_PROXY: http://host.lima.internal:7890
+  HTTPS_PROXY: http://host.lima.internal:7890
+  NO_PROXY: localhost,127.0.0.1
+  http_proxy: http://host.lima.internal:7890
+  https_proxy: http://host.lima.internal:7890
+  no_proxy: localhost,127.0.0.1
+
+# 核心: 自定义启动初始化脚本
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eu
+
+      # 1. 幂等性检查: 如果已经安装过 make, 直接跳过, 避免每次启动都耗时 apt-get
+      if command -v make >/dev/null 2>&1; then
+        exit 0
+      fi
+
+      # 2. 防止交互式弹窗卡死启动流程
+      export DEBIAN_FRONTEND=noninteractive
+
+      # 3. 显式确保 root/apt 走宿主机的代理(防止环境未及时加载)
+      export http_proxy="http://host.lima.internal:7890"
+      export https_proxy="http://host.lima.internal:7890"
+
+      echo ">>> Installing dev tools (build-essential, make, etc.)..."
+      apt-get update
+      # build-essential 会一并安装 make, gcc, g++ 等常用编译工具
+      apt-get install -y --no-install-recommends \
+        build-essential \
+        make \
+        curl \
+        git \
+        jq \
+        vim \
+        net-tools
+      apt-get clean
+```
+
+#### 第 4 步: 启动并验证
+
+如果你是直接手动修改的 `~/.colima/dev/colima.yaml`, 执行启动命令(此时不再需要传一长串 `--cpu`/`--dns`/`--env` 参数, 也可以加上 `--verbose --very-verbose` 观察 provision 执行日志):
+
+```bash
+colima start -p dev --verbose --very-verbose
+```
+
+启动完成后, 进入虚拟机验证 `make`:
+
+```bash
+colima ssh -p dev -- make --version
+```
+
+---
+
+### 方案二: 使用 `colima template`(适合未来新建的所有虚拟机)
+
+如果你希望以后每新建一个 profile(比如 `colima start -p test` 或 `colima start -p k8s`)都默认自带这些开发工具和代理配置, 就应该使用 `template`.
+
+#### 第 1 步: 编辑全局模板
+
+```bash
+colima template
+# 或指定编辑器:
+# colima template --editor code
+```
+
+该命令最终会将配置保存到 `~/.colima/_templates/default.yaml`(你也可以直接用编辑器创建/修改该路径的文件).
+
+#### 第 2 步: 在模板中添加 `provision` 与基础配置
+
+按方案一中的格式, 将 `provision:`(以及你常用的 `cpu`、`memory`、`network.dns`、`env` 等)写入模板并保存.
+
+> ⚠️ 重要避坑提示(`vmType` 检查):
+> 在部分 Colima 版本中, 首次运行 `colima template` 生成的默认模板里可能会把 `vmType` 写成 `qemu`、`mountType` 写成 `sshfs`、`mountInotify` 写成 `false`. 如果你使用的是 Apple Silicon (M1/M2/M3/M4) + macOS 13+, 强烈建议检查模板中的这几项, 改为原生虚拟化以获得最佳性能和文件挂载速度:
+> ```yaml
+> vmType: vz
+> mountType: virtiofs
+> mountInotify: true
+> ```
+> (注: `vmType` 和 `mountType` 在虚拟机创建后不可更改, 必须在创建前确定.)
+
+#### 第 3 步: 应用模板
+
+* 对于全新的 profile: 直接运行 `colima start -p new_env` 即可自动套用模板.
+
+* 如果想让已有的 `dev` 应用模板: 必须先删除旧实例再重建(注意: 删除会清空 VM 内的数据和容器/镜像):
+
+```bash
+colima delete -p dev
+colima start -p dev
+```
+
+---
+
+### 高级开发者的 4 个最佳实践与避坑指南
+
+1. 脚本必须具备"幂等性"(Idempotency)
+
+   Colima 每次执行 `colima start` 或 `colima restart` 时, 都会重新运行一遍 `provision` 脚本.
+
+   * 千万不要直接写裸的 `apt-get update && apt-get install -y ...`, 否则每次开机都要等几十秒甚至几分钟.
+
+   * 一定要像上面示例那样用 `if command -v make ...` 或者加一个标记文件(例如 `[ -f /etc/.dev_provisioned ] && exit 0`, 安装完后 `touch /etc/.dev_provisioned`).
+
+2. 了解 `provision` 的 4 种执行时机(`mode`)
+
+   Colima 支持以下四种 `mode`:
+
+   * `system`: 以 `root` 身份在容器运行时启动前执行(适合 `apt-get`、修改 `sysctl` 内核参数、配置系统证书).
+
+   * `user`: 以普通用户身份执行(适合配置 `~/.bashrc`、软链接用户目录文件等).
+
+   * `after-boot`: 虚拟机启动后、容器运行时启动前执行.
+
+   * `ready`: 虚拟机与 Docker/Containerd 完全就绪后执行(适合自动执行某些初始化容器或拉取基础镜像的脚本).
+
+3. APT 与代理环境变量的大小写陷阱
+
+   你命令行里传的是大写的 `HTTP_PROXY` / `HTTPS_PROXY`, 虽然这能被 Docker daemon 和部分工具识别, 但 Linux 下的 `apt-get`、`wget` 等底层工具往往只认小写的 `http_proxy` / `https_proxy`(甚至有些环境需要配置 `/etc/apt/apt.conf`). 因此在 `provision` 脚本里显式 `export http_proxy=...` 是最稳妥的做法.
+
+4. 持久化你的命令参数
+
+   在 `colima.yaml` 中写好 `cpu`、`memory`、`dns`、`env` 后, 以后日常使用只需 `colima start -p dev` 即可, 不用再记长长的命令行参数. 如果命令行同时传了参数(比如 `--cpu 8`), 命令行参数会覆盖配置文件中的对应项.
 
 ----------------------------------------------------------------------------------------------------------------------
 
