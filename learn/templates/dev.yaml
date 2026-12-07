@@ -263,7 +263,9 @@ provision:
         jq \
         vim \
         net-tools \
-        dnsutils
+        dnsutils \
+        nodejs \
+        npm
       apt-get clean
 
 # Modify ~/.ssh/config automatically to include a SSH config for the virtual machine.
