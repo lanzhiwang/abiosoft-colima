@@ -252,7 +252,7 @@ provision:
       export no_proxy="localhost,127.0.0.1"
 
       # 3. 安装基础开发工具(幂等检查)
-      if ! command -v make >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1 || ! command -v dig >/dev/null 2>&1; then
+      if ! command -v make >/dev/null 2>&1 || ! command -v tree >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1 || ! command -v dig >/dev/null 2>&1; then
         echo ">>> Installing dev tools (build-essential, make, etc.)..."
         apt-get update
         # build-essential 会一并安装 make, gcc, g++ 等常用编译工具
@@ -265,7 +265,8 @@ provision:
           vim \
           net-tools \
           dnsutils \
-          ca-certificates
+          ca-certificates \
+          tree
         apt-get clean
       fi
 
