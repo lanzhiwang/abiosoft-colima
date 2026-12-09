@@ -291,6 +291,23 @@ provision:
 
       go version
 
+      # 5. 安装 kubectl (v1.37.4)
+      KUBECTL_VERSION="v1.37.4"
+      if [ ! -x /usr/local/bin/kubectl ] || ! /usr/local/bin/kubectl version --client 2>/dev/null | grep -q "${KUBECTL_VERSION}"; then
+        echo ">>> Installing kubectl ${KUBECTL_VERSION}..."
+        TMP_KUBECTL_DIR="$(mktemp -d)"
+        (
+          cd "${TMP_KUBECTL_DIR}"
+          curl -fLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          curl -fLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl.sha256"
+          echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+          install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+        )
+        rm -rf "${TMP_KUBECTL_DIR}"
+      fi
+
+      kubectl version --client
+
   - mode: user
     script: |
       #!/bin/bash
