@@ -251,9 +251,9 @@ provision:
       export https_proxy="http://host.lima.internal:7890"
       export no_proxy="localhost,127.0.0.1"
 
-      # 3. 安装基础开发工具(幂等检查)
-      if ! command -v make >/dev/null 2>&1 || ! command -v tree >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1 || ! command -v dig >/dev/null 2>&1; then
-        echo ">>> Installing dev tools (build-essential, make, etc.)..."
+      # 3. 安装基础开发工具(幂等检查，显式加上 python3 以保证 minimal 镜像拥有 Python 环境)
+      if ! command -v make >/dev/null 2>&1 || ! command -v tree >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1 || ! command -v dig >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+        echo ">>> Installing dev tools (build-essential, make, python3, etc.)..."
         apt-get update
         # build-essential 会一并安装 make, gcc, g++ 等常用编译工具
         apt-get install -y --no-install-recommends \
@@ -266,6 +266,7 @@ provision:
           net-tools \
           dnsutils \
           ca-certificates \
+          python3 \
           tree
         apt-get clean
       fi
@@ -307,6 +308,37 @@ provision:
       fi
 
       kubectl version --client
+
+      # 6. 安装 pip (通过 get-pip.py)
+      # 幂等检查: 判断 pip / pip3 是否已安装
+      if ! command -v pip >/dev/null 2>&1 && ! command -v pip3 >/dev/null 2>&1; then
+        echo ">>> Installing pip via get-pip.py..."
+        TMP_PIP_DIR="$(mktemp -d)"
+        (
+          cd "${TMP_PIP_DIR}"
+          curl -fsSL https://bootstrap.pypa.io/get-pip.py -o get-pip.py
+          # Ubuntu 24.04 默认遵循 PEP 668 (externally-managed-environment)，
+          # 必须传递 --break-system-packages 参数才能将 pip 安装进系统级 Python 环境
+          python3 get-pip.py --break-system-packages
+        )
+        rm -rf "${TMP_PIP_DIR}"
+      fi
+
+      pip3 --version
+
+      # 7. 安装 uv (0.13.15)
+      UV_VERSION="0.13.15"
+      # 幂等检查: 检查是否已存在 uv，并且版本匹配
+      if [ ! -x /usr/local/bin/uv ] || ! /usr/local/bin/uv --version 2>/dev/null | grep -q "${UV_VERSION}"; then
+        echo ">>> Installing uv ${UV_VERSION}..."
+        # 通过环境变量 UV_INSTALL_DIR 将可执行文件直接安装至 /usr/local/bin，确保全局所有用户均可直接调用
+        # INSTALLER_NO_MODIFY_PATH=1 避免修改单个用户的 shell profile 文件
+        export UV_INSTALL_DIR="/usr/local/bin"
+        export INSTALLER_NO_MODIFY_PATH="1"
+        curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" | sh
+      fi
+
+      uv --version
 
   - mode: user
     script: |
