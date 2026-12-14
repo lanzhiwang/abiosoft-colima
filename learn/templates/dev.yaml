@@ -252,7 +252,7 @@ provision:
       export no_proxy="localhost,127.0.0.1"
 
       # 3. 安装基础开发工具(幂等检查，显式加上 python3 以保证 minimal 镜像拥有 Python 环境)
-      if ! command -v make >/dev/null 2>&1 || ! command -v tree >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1 || ! command -v dig >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+      if ! command -v make >/dev/null 2>&1 || ! command -v tree >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1 || ! command -v dig >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || ! command -v mysql >/dev/null 2>&1; then
         echo ">>> Installing dev tools (build-essential, make, python3, etc.)..."
         apt-get update
         # build-essential 会一并安装 make, gcc, g++ 等常用编译工具
@@ -267,9 +267,13 @@ provision:
           dnsutils \
           ca-certificates \
           python3 \
+          mysql-client \
           tree
         apt-get clean
       fi
+
+      # 验证 mysql client 安装
+      mysql --version
 
       # 4. 安装 Golang (go1.27.4)
       GO_VERSION="1.27.4"
